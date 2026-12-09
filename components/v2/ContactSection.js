@@ -124,7 +124,10 @@ export default function ContactSection() {
   const exitTimersRef = useRef([]);
   const formRenderTimeRef = useRef(null);
   const turnstileWidgetRef = useRef(null);
+  const turnstileContainerRef = useRef(null);
   const [isTurnstileLoaded, setIsTurnstileLoaded] = useState(false);
+  const [turnstileState, setTurnstileState] = useState("idle");
+  const [turnstileRequired, setTurnstileRequired] = useState(false);
 
   const progressPathD = useMemo(
     () => formProgressPath(formSize.width, formSize.height, PROGRESS_INSET),
@@ -262,19 +265,12 @@ export default function ContactSection() {
   useEffect(() => {
     formRenderTimeRef.current = Date.now();
 
-    window.onTurnstileCallback = (token) => {
-      handleTurnstileCallback(token);
-    };
-
-    return () => {
-      delete window.onTurnstileCallback;
-    };
-  }, []);
-
-  useEffect(() => {
     const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    setTurnstileRequired(!!siteKey);
+
     if (!siteKey) {
       setIsTurnstileLoaded(true);
+      setTurnstileState("not-required");
       return;
     }
 
@@ -284,19 +280,66 @@ export default function ContactSection() {
     }
 
     const script = document.createElement("script");
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad";
     script.async = true;
     script.defer = true;
-    script.onload = () => setIsTurnstileLoaded(true);
-    script.onerror = () => setIsTurnstileLoaded(true);
+    script.onerror = () => {
+      console.error("Failed to load Turnstile script");
+      setIsTurnstileLoaded(true);
+      setTurnstileState("error");
+    };
     document.head.appendChild(script);
+
+    window.onTurnstileLoad = () => {
+      setIsTurnstileLoaded(true);
+    };
 
     return () => {
       if (script.parentNode) {
         script.parentNode.removeChild(script);
       }
+      delete window.onTurnstileLoad;
     };
   }, []);
+
+  useEffect(() => {
+    const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    
+    if (!siteKey || !isTurnstileLoaded || !window.turnstile || !turnstileContainerRef.current) {
+      return;
+    }
+
+    if (turnstileWidgetRef.current) {
+      return;
+    }
+
+    try {
+      setTurnstileState("loading");
+      
+      const widgetId = window.turnstile.render(turnstileContainerRef.current, {
+        sitekey: siteKey,
+        theme: "light",
+        callback: (token) => {
+          setFormData((prev) => ({ ...prev, turnstileToken: token }));
+          setTurnstileState("verified");
+        },
+        "error-callback": () => {
+          console.error("Turnstile verification error");
+          setTurnstileState("error");
+        },
+        "expired-callback": () => {
+          setFormData((prev) => ({ ...prev, turnstileToken: "" }));
+          setTurnstileState("expired");
+        },
+      });
+
+      turnstileWidgetRef.current = widgetId;
+      setTurnstileState("ready");
+    } catch (error) {
+      console.error("Failed to render Turnstile widget:", error);
+      setTurnstileState("error");
+    }
+  }, [isTurnstileLoaded]);
 
   const formatBudget = (value) => {
     if (value >= 50000) return "$50k+";
@@ -316,8 +359,16 @@ export default function ContactSection() {
     trackCalendlyClick("home", "contact");
   };
 
-  const handleTurnstileCallback = (token) => {
-    setFormData((prev) => ({ ...prev, turnstileToken: token }));
+  const handleTurnstileRetry = () => {
+    if (turnstileWidgetRef.current !== null && window.turnstile) {
+      try {
+        window.turnstile.reset(turnstileWidgetRef.current);
+        setTurnstileState("ready");
+        setSubmitStatus(null);
+      } catch (error) {
+        console.error("Failed to reset Turnstile:", error);
+      }
+    }
   };
 
   const clearExitTimers = () => {
@@ -391,12 +442,24 @@ export default function ContactSection() {
       return;
     }
 
-    const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
-    if (siteKey && !formData.turnstileToken) {
-      setSubmitStatus({
-        type: "error",
-        message: "Please complete the security check and try again.",
-      });
+    if (turnstileRequired && !formData.turnstileToken) {
+      if (turnstileState === "error") {
+        setSubmitStatus({
+          type: "error",
+          message: "Security verification is unavailable. Please try the retry button below or email me directly.",
+        });
+      } else if (turnstileState === "expired") {
+        setSubmitStatus({
+          type: "error",
+          message: "Security verification expired. Please verify again.",
+        });
+        handleTurnstileRetry();
+      } else {
+        setSubmitStatus({
+          type: "error",
+          message: "Please complete the security verification below.",
+        });
+      }
       return;
     }
 
@@ -719,15 +782,40 @@ export default function ContactSection() {
                       aria-hidden="true"
                     />
 
-                    {process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && isTurnstileLoaded && (
+                    {turnstileRequired && (
                       <div className="turnstile-wrapper">
-                        <div
-                          className="cf-turnstile"
-                          data-sitekey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
-                          data-callback="onTurnstileCallback"
-                          data-theme="light"
-                          data-appearance="interaction-only"
+                        <div className="turnstile-label">Security Verification</div>
+                        <div 
+                          ref={turnstileContainerRef}
+                          className="turnstile-container"
                         />
+                        {turnstileState === "loading" && (
+                          <div className="turnstile-status">Loading verification...</div>
+                        )}
+                        {turnstileState === "error" && (
+                          <div className="turnstile-status error">
+                            <div className="turnstile-error-message">
+                              Security verification failed to load.{" "}
+                              <button
+                                type="button"
+                                onClick={handleTurnstileRetry}
+                                className="turnstile-retry-button">
+                                Retry
+                              </button>
+                            </div>
+                            <div className="turnstile-fallback">
+                              If this continues, please email me directly at{" "}
+                              <a 
+                                href="mailto:tommy@tmytrn.com"
+                                className="turnstile-email-link">
+                                tommy@tmytrn.com
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                        {turnstileState === "verified" && (
+                          <div className="turnstile-status success">✓ Verified</div>
+                        )}
                       </div>
                     )}
 
@@ -1076,14 +1164,81 @@ export default function ContactSection() {
         }
 
         .turnstile-wrapper {
-          margin: 20px 0;
-          display: flex;
-          justify-content: center;
+          margin: 24px 0;
+          padding: 16px;
+          border: 1px solid var(--navy);
+          background: rgba(21, 32, 87, 0.02);
         }
 
-        .turnstile-wrapper :global(.cf-turnstile) {
+        .turnstile-label {
+          font-size: 14px;
+          font-weight: 600;
+          margin-bottom: 12px;
+          text-align: center;
+          text-transform: uppercase;
+          letter-spacing: 0.5px;
+        }
+
+        .turnstile-container {
           display: flex;
           justify-content: center;
+          align-items: center;
+          min-height: 65px;
+        }
+
+        .turnstile-status {
+          margin-top: 12px;
+          font-size: 14px;
+          text-align: center;
+          line-height: 1.4;
+        }
+
+        .turnstile-status.error {
+          color: #c41e3a;
+        }
+
+        .turnstile-status.success {
+          color: #2d7a3e;
+          font-weight: 600;
+        }
+
+        .turnstile-error-message {
+          margin-bottom: 8px;
+        }
+
+        .turnstile-fallback {
+          margin-top: 12px;
+          padding-top: 12px;
+          border-top: 1px solid rgba(196, 30, 58, 0.2);
+          font-size: 13px;
+          line-height: 1.5;
+        }
+
+        .turnstile-retry-button {
+          display: inline;
+          background: none;
+          border: none;
+          color: var(--navy);
+          text-decoration: underline;
+          cursor: pointer;
+          font-family: inherit;
+          font-size: inherit;
+          padding: 0;
+          margin: 0;
+        }
+
+        .turnstile-retry-button:hover {
+          opacity: 0.7;
+        }
+
+        .turnstile-email-link {
+          color: var(--navy);
+          text-decoration: underline;
+          font-weight: 600;
+        }
+
+        .turnstile-email-link:hover {
+          opacity: 0.7;
         }
 
         @media (max-width: 1440px) {
