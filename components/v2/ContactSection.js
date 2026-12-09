@@ -371,12 +371,6 @@ export default function ContactSection() {
     }
   };
 
-  const handleSkipTurnstile = () => {
-    setTurnstileRequired(false);
-    setTurnstileState("skipped");
-    setSubmitStatus(null);
-  };
-
   const clearExitTimers = () => {
     exitTimersRef.current.forEach(clearTimeout);
     exitTimersRef.current = [];
@@ -452,7 +446,7 @@ export default function ContactSection() {
       if (turnstileState === "error") {
         setSubmitStatus({
           type: "error",
-          message: "Security verification failed to load. Click 'Skip Security Check' below to submit anyway, or try again later.",
+          message: "Security verification is unavailable. Please try the retry button below or email me directly.",
         });
       } else if (turnstileState === "expired") {
         setSubmitStatus({
@@ -800,27 +794,27 @@ export default function ContactSection() {
                         )}
                         {turnstileState === "error" && (
                           <div className="turnstile-status error">
-                            Security verification failed to load.{" "}
-                            <button
-                              type="button"
-                              onClick={handleTurnstileRetry}
-                              className="turnstile-retry-button">
-                              Retry
-                            </button>
-                            {" or "}
-                            <button
-                              type="button"
-                              onClick={handleSkipTurnstile}
-                              className="turnstile-skip-button">
-                              Skip Security Check
-                            </button>
+                            <div className="turnstile-error-message">
+                              Security verification failed to load.{" "}
+                              <button
+                                type="button"
+                                onClick={handleTurnstileRetry}
+                                className="turnstile-retry-button">
+                                Retry
+                              </button>
+                            </div>
+                            <div className="turnstile-fallback">
+                              If this continues, please email me directly at{" "}
+                              <a 
+                                href="mailto:tommy@tmytrn.com"
+                                className="turnstile-email-link">
+                                tommy@tmytrn.com
+                              </a>
+                            </div>
                           </div>
                         )}
                         {turnstileState === "verified" && (
                           <div className="turnstile-status success">✓ Verified</div>
-                        )}
-                        {turnstileState === "skipped" && (
-                          <div className="turnstile-status warning">Security check skipped</div>
                         )}
                       </div>
                     )}
@@ -1208,12 +1202,19 @@ export default function ContactSection() {
           font-weight: 600;
         }
 
-        .turnstile-status.warning {
-          color: #856404;
+        .turnstile-error-message {
+          margin-bottom: 8px;
         }
 
-        .turnstile-retry-button,
-        .turnstile-skip-button {
+        .turnstile-fallback {
+          margin-top: 12px;
+          padding-top: 12px;
+          border-top: 1px solid rgba(196, 30, 58, 0.2);
+          font-size: 13px;
+          line-height: 1.5;
+        }
+
+        .turnstile-retry-button {
           display: inline;
           background: none;
           border: none;
@@ -1226,8 +1227,17 @@ export default function ContactSection() {
           margin: 0;
         }
 
-        .turnstile-retry-button:hover,
-        .turnstile-skip-button:hover {
+        .turnstile-retry-button:hover {
+          opacity: 0.7;
+        }
+
+        .turnstile-email-link {
+          color: var(--navy);
+          text-decoration: underline;
+          font-weight: 600;
+        }
+
+        .turnstile-email-link:hover {
           opacity: 0.7;
         }
 

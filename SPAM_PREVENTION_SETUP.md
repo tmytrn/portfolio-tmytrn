@@ -63,7 +63,7 @@ RESEND_API_KEY=your_resend_key_here
 - **Frontend**: Visible widget with clear loading and verification states
 - **Backend**: Server-side verification before sending email
 - **Behavior**: Real users see clear status and can retry if verification fails
-- **Fallback**: Users can skip security check if Turnstile fails to load
+- **Fallback**: If verification fails to load, shows mailto link to contact directly
 - **Graceful degradation**: Missing configuration in development skips verification with warning
 
 ### 2. Enhanced Honeypot
@@ -110,7 +110,7 @@ For production-grade rate limiting that persists across serverless instances, co
 - Complete visible Turnstile verification (usually automatic, one click)
 - See verification status: "Loading...", "✓ Verified", or error states
 - Can retry if verification fails
-- Can skip security check if Turnstile completely fails to load
+- If Turnstile fails to load, see clear fallback with direct email link to tommy@tmytrn.com
 - Never get stuck - always have a path forward
 - Receive confirmation when submission succeeds
 
@@ -160,7 +160,7 @@ Monitor these logs in Vercel's **Logs** tab to track spam attempts.
 2. **Environment variable not set**: Verify `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set in Vercel
 3. **Script blocked**: Check browser console for blocked requests or CSP issues
 
-**User fallback**: If the widget fails to load, users will see a "Skip Security Check" button after a retry attempt.
+**User fallback**: If the widget fails to load, users will see a retry button and a mailto link to contact you directly at tommy@tmytrn.com. The form will not accept submissions without valid verification, ensuring bots cannot bypass protection.
 
 ### Widget shows but verification fails
 
@@ -176,8 +176,9 @@ If `TURNSTILE_SECRET_KEY` is not set locally, the server will log a warning and 
 ## Security Notes
 
 - All spam prevention measures return fake success (200 OK) except Turnstile failures
-- Turnstile failures show user-friendly error messages with retry and skip options
-- Users are never stuck - they can always skip verification if it fails
+- Turnstile failures show user-friendly error messages with retry option and email fallback
+- Users are never stuck - if verification fails, they can contact you directly via the displayed email link
+- Server always requires valid Turnstile verification - no bypass allowed
 - Never expose which specific check failed to avoid helping spammers
 - Rate limiting is in-memory and resets on cold starts (use Vercel Firewall for production)
 - All environment variables are properly scoped (public vs. secret)
