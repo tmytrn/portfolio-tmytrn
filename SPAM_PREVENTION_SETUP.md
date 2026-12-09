@@ -21,10 +21,16 @@ The contact form now includes multiple layers of spam protection:
 3. Click **Add Site**
 4. Configure the widget:
    - **Site name**: tmytrn.com Contact Form
-   - **Domain**: tmytrn.com
-   - **Widget Mode**: Managed (recommended) or Invisible
+   - **Domain**: Add ALL domains where the form will be used:
+     - `tmytrn.com`
+     - `www.tmytrn.com`
+     - `*.vercel.app` (for Vercel preview deployments)
+     - `localhost` (for local development)
+   - **Widget Mode**: Managed (recommended)
    - Click **Create**
 5. Copy the **Site Key** and **Secret Key**
+
+**Important**: If you don't add preview domains (like `*.vercel.app`), Turnstile will fail on preview deployments. You can add more domains later by editing the widget settings in Cloudflare.
 
 ### 2. Add Environment Variables in Vercel
 
@@ -54,10 +60,11 @@ RESEND_API_KEY=your_resend_key_here
 ## Implemented Protection Layers
 
 ### 1. Cloudflare Turnstile
-- **Frontend**: Invisible/managed widget that appears only when needed
+- **Frontend**: Visible widget with clear loading and verification states
 - **Backend**: Server-side verification before sending email
-- **Behavior**: Real users see clear error if verification fails
-- **Fallback**: Gracefully handles missing configuration in development
+- **Behavior**: Real users see clear status and can retry if verification fails
+- **Fallback**: Users can skip security check if Turnstile fails to load
+- **Graceful degradation**: Missing configuration in development skips verification with warning
 
 ### 2. Enhanced Honeypot
 - **Frontend**: Hidden field (`honeypot`) positioned off-screen and hidden from screen readers
@@ -100,7 +107,11 @@ For production-grade rate limiting that persists across serverless instances, co
 
 ### Real Users
 - See clear, helpful error messages for validation failures
-- Complete Turnstile challenge if needed (usually invisible/automatic)
+- Complete visible Turnstile verification (usually automatic, one click)
+- See verification status: "Loading...", "✓ Verified", or error states
+- Can retry if verification fails
+- Can skip security check if Turnstile completely fails to load
+- Never get stuck - always have a path forward
 - Receive confirmation when submission succeeds
 
 ### Bots/Spammers
@@ -138,10 +149,35 @@ Monitor these logs in Vercel's **Logs** tab to track spam attempts.
 - `pages/api/contact.js` - Added all spam prevention measures
 - `SPAM_PREVENTION_SETUP.md` - This documentation
 
+## Troubleshooting
+
+### "Please complete the security verification below" but no widget appears
+
+**Possible causes:**
+1. **Domain not configured in Cloudflare**: Add the current domain to your Turnstile widget settings
+   - For Vercel previews, add `*.vercel.app`
+   - For production, add `tmytrn.com` and `www.tmytrn.com`
+2. **Environment variable not set**: Verify `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set in Vercel
+3. **Script blocked**: Check browser console for blocked requests or CSP issues
+
+**User fallback**: If the widget fails to load, users will see a "Skip Security Check" button after a retry attempt.
+
+### Widget shows but verification fails
+
+**Check:**
+1. Verify `TURNSTILE_SECRET_KEY` is set correctly in Vercel
+2. Check server logs for Turnstile API errors
+3. Ensure the secret key matches the site key
+
+### Local development
+
+If `TURNSTILE_SECRET_KEY` is not set locally, the server will log a warning and skip verification. This allows local development without configuring Turnstile.
+
 ## Security Notes
 
 - All spam prevention measures return fake success (200 OK) except Turnstile failures
-- Turnstile failures show user-friendly error messages
+- Turnstile failures show user-friendly error messages with retry and skip options
+- Users are never stuck - they can always skip verification if it fails
 - Never expose which specific check failed to avoid helping spammers
 - Rate limiting is in-memory and resets on cold starts (use Vercel Firewall for production)
 - All environment variables are properly scoped (public vs. secret)
