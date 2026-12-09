@@ -15,6 +15,7 @@ const EMPTY_FORM = {
   budgetMax: 25000,
   details: "",
   honeypot: "",
+  turnstileToken: "",
 };
 
 const BUDGET_THUMB_SIZE = 20;
@@ -121,6 +122,9 @@ export default function ContactSection() {
   const [formAnim, setFormAnim] = useState({ scale: 1, x: 0 });
   const [formTransition, setFormTransition] = useState({ duration: 0 });
   const exitTimersRef = useRef([]);
+  const formRenderTimeRef = useRef(null);
+  const turnstileWidgetRef = useRef(null);
+  const [isTurnstileLoaded, setIsTurnstileLoaded] = useState(false);
 
   const progressPathD = useMemo(
     () => formProgressPath(formSize.width, formSize.height, PROGRESS_INSET),
@@ -255,6 +259,45 @@ export default function ContactSection() {
     return () => cancelAnimationFrame(id);
   }, [progressPathD, formVisible]);
 
+  useEffect(() => {
+    formRenderTimeRef.current = Date.now();
+
+    window.onTurnstileCallback = (token) => {
+      handleTurnstileCallback(token);
+    };
+
+    return () => {
+      delete window.onTurnstileCallback;
+    };
+  }, []);
+
+  useEffect(() => {
+    const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    if (!siteKey) {
+      setIsTurnstileLoaded(true);
+      return;
+    }
+
+    if (window.turnstile) {
+      setIsTurnstileLoaded(true);
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => setIsTurnstileLoaded(true);
+    script.onerror = () => setIsTurnstileLoaded(true);
+    document.head.appendChild(script);
+
+    return () => {
+      if (script.parentNode) {
+        script.parentNode.removeChild(script);
+      }
+    };
+  }, []);
+
   const formatBudget = (value) => {
     if (value >= 50000) return "$50k+";
     return `$${value / 1000}k`;
@@ -271,6 +314,10 @@ export default function ContactSection() {
 
   const handleCalendlyClick = () => {
     trackCalendlyClick("home", "contact");
+  };
+
+  const handleTurnstileCallback = (token) => {
+    setFormData((prev) => ({ ...prev, turnstileToken: token }));
   };
 
   const clearExitTimers = () => {
@@ -344,6 +391,15 @@ export default function ContactSection() {
       return;
     }
 
+    const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    if (siteKey && !formData.turnstileToken) {
+      setSubmitStatus({
+        type: "error",
+        message: "Please complete the security check and try again.",
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     setSubmitStatus(null);
 
@@ -353,7 +409,10 @@ export default function ContactSection() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          formRenderTime: formRenderTimeRef.current,
+        }),
       });
 
       const data = await response.json();
@@ -648,10 +707,29 @@ export default function ContactSection() {
                       name="honeypot"
                       value={formData.honeypot}
                       onChange={handleInputChange}
-                      style={{ display: "none" }}
+                      style={{
+                        position: "absolute",
+                        left: "-9999px",
+                        width: "1px",
+                        height: "1px",
+                        opacity: 0,
+                      }}
                       tabIndex={-1}
                       autoComplete="off"
+                      aria-hidden="true"
                     />
+
+                    {process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && isTurnstileLoaded && (
+                      <div className="turnstile-wrapper">
+                        <div
+                          className="cf-turnstile"
+                          data-sitekey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
+                          data-callback="onTurnstileCallback"
+                          data-theme="light"
+                          data-appearance="interaction-only"
+                        />
+                      </div>
+                    )}
 
                     <motion.button
                       type="submit"
@@ -995,6 +1073,17 @@ export default function ContactSection() {
 
         .submit-status.error {
           background: rgba(255, 0, 0, 0.05);
+        }
+
+        .turnstile-wrapper {
+          margin: 20px 0;
+          display: flex;
+          justify-content: center;
+        }
+
+        .turnstile-wrapper :global(.cf-turnstile) {
+          display: flex;
+          justify-content: center;
         }
 
         @media (max-width: 1440px) {
